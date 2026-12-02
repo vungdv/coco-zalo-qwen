@@ -26,6 +26,8 @@ from zalo_order_assistant.order_extractor.day_words import NUMBER_WORDS, plain
 
 UNCLEAR_CHANGE = "unclear change"
 BAD_QUANTITY = "bad quantity"
+TIME_ONLY = "time only"
+NO_ORDER_WORD = "no order word"
 
 
 def _words(with_plain: tuple[str, ...], exact_only: tuple[str, ...] = ()) -> frozenset[str]:
@@ -61,3 +63,71 @@ def check_op(op: Op, text: str) -> Op | str:
     if op in (Op.REDUCE, Op.SET) and not _has_number(text, toks):
         return BAD_QUANTITY
     return op
+
+
+# A time of day (spec v4 N1). "Nh" alone is a time only after a time word: a bare "3h" is 3 hộp (v1 short forms).
+# Time words are exact, or plain only where the plain form is not a day or number word: "sau" is also "sáu" (six,
+# "thứ sau 2h"), "toi" is also "tối" (evening, "mai toi 3h"), "tam" is also "tám" (eight).
+_TIMES = re.compile(
+    r"(?<![\w:])\d{1,2}[h:g]\d{2}(?!\d)"  # 12h30, 12:30, 12g30
+    r"|(?<![\w:])\d{1,2}\s*(?:giờ|gio)(?!\w)"  # 12 giờ, 12gio
+    r"|(?<![\w:])\d{1,2}g(?!\w)"  # 12g
+    r"|(?<!\w)(?:lúc|luc|tầm|khoảng|khoang|trước|truoc|tới|(?<!thứ )(?<!thu )sau)\s+\d{1,2}\s*h(?!\w)",
+    re.IGNORECASE,
+)
+
+
+def time_only(text: str) -> bool:
+    """The message gives a time, and every number written in it is part of a time (spec v4 N1).
+
+    Then no number in it is a quantity: "giao sau 12h giúp em", "mai em ra lấy lúc 12h". A portion number anywhere
+    else keeps the order ("mai 2 phần, lúc 12h em lấy", "12h30 cho em hai suất").
+    """
+    if not _TIMES.search(text):
+        return False
+    rest = _TIMES.sub(" ", text)
+    return not _has_number(rest, _tokens(rest))
+
+
+# An add with no number written must ask for food in words (spec v4 N1): "đặt cơm", "mai lấy nhé", "cho em suất
+# nữa". Without one, the model's default qty of 1 is not trusted: "cho em thêm nước mắm", "ít cơm nhiều rau giúp em"
+# and "ship qua chung cư giúp em" came back as add 1. "phần" is not here: "phần em để riêng canh" is "my portion".
+ORDER_WORDS = _words(("đặt", "order", "book", "lấy", "xin", "suất", "xuất", "hộp"))
+
+
+def says_order(text: str) -> bool:
+    """A number is written, or an order word is (spec v4 N1)."""
+    toks = _tokens(text)
+    return _has_number(text, toks) or _has(ORDER_WORDS, toks)
+
+
+# A number of portions written out: "2 phần", "1 suất", "2s", "hai hộp". Not "Nh": "12h" is usually a time.
+_UNITS = r"(?:phần|phan|suất|suat|xuất|xuat|hộp|hop|s|p|x)"
+_NUMBER_WORD_RE = "|".join(sorted(NUMBER_WORDS, key=len, reverse=True))
+_PORTIONS = re.compile(rf"(?<!\w)(\d{{1,2}}|{_NUMBER_WORD_RE})\s*{_UNITS}(?!\w)", re.IGNORECASE)
+_WORD_VALUES = {w: n for n, ws in enumerate(
+    (("một", "mot"), ("hai",), ("ba",), ("bốn", "bon"), ("năm", "nam"), ("sáu", "sau"), ("bảy", "bay"),
+     ("tám", "tam"), ("chín", "chin"), ("mười", "muoi")), start=1) for w in ws}  # fmt: skip
+
+
+def portion_count(text: str) -> int | None:
+    """The one number of portions written in the message, or None (none, or several different ones)."""
+    counts = {int(m) if m.isdigit() else _WORD_VALUES.get(m.lower()) for m in _PORTIONS.findall(text)}
+    counts.discard(None)
+    return counts.pop() if len(counts) == 1 else None
+
+
+ASK_WORDS = _words(("cho", "đặt", "lấy", "xin", "order", "book"))
+
+
+def asked_portions(text: str) -> int | None:
+    """A number of portions asked for: one portion count, after a word asking for food ("cho mình 2 phần cái kia").
+
+    A count with no asking word before it is talk about portions, not an order: "bên kia còn 2 phần không chị",
+    "2 phần của em cho thêm ớt".
+    """
+    n = portion_count(text)
+    m = _PORTIONS.search(text)
+    if n is None or m is None:
+        return None
+    return n if _has(ASK_WORDS, _tokens(text[: m.start()])) else None

@@ -38,6 +38,10 @@ def msg(key: str, sender: str = "Mai", is_self: bool = False, text: str = SECRET
 
 
 def order(key: str, op: Op = Op.ADD) -> Order:
+    if op is Op.NOTE:  # spec v4: a note keeps the reason it replaces
+        return Order(
+            key, "Mai", None, "2026-11-24", SECRET_TEXT, SENT, op=op, note_reason="model: note", lookahead_days=1
+        )
     return Order(key, "Mai", None if op is Op.CANCEL else 2, "2026-11-24", SECRET_TEXT, SENT, op=op)
 
 
@@ -85,11 +89,13 @@ class FakePublisher:
         self.script: dict[str, list[object]] = {}
         self.calls: list[str] = []
         self.ops: list[Op] = []
+        self.orders: list[Order] = []
         self.default: object = 201
 
     def publish(self, o: Order) -> None:
         self.calls.append(o.key)
         self.ops.append(o.op)
+        self.orders.append(o)
         outcomes = self.script.get(o.key)
         out = outcomes.pop(0) if outcomes else self.default
         if out in (200, 201):
@@ -415,3 +421,35 @@ def test_audit_log_persists(tmp_path):
     a.record("g1/1", SENT, "past day", "not_an_order")
     a.close()
     assert SqliteAuditLog(path).entries() == [("g1/1", SENT.isoformat(), "past day", "not_an_order")]
+
+
+# --- spec v4: notes ------------------------------------------------------------------------------------------------
+
+
+def test_note_on_an_open_order_is_published_and_acked_without_audit_AN1(rig):
+    rig.ext.script["a"] = [Op.NOTE]
+    rig.receive(msg("a"))
+    assert rig.pub.ops == [Op.NOTE] and rig.source.acked == ["a"] and rig.audit_rows == []
+
+
+def test_note_with_no_open_order_is_audited_as_before_v4_without_a_warning_AN3(rig, caplog):
+    rig.ext.script["a"] = [Op.NOTE]
+    rig.pub.script["a"] = ["not_applied"]
+    with caplog.at_level(logging.INFO):
+        rig.receive(msg("a"), msg("b"))
+    assert rig.source.acked == ["a", "b"] and rig.pub.calls == ["a", "b"]
+    assert rig.audit_rows == [("a", "model: note", "not_an_order")]  # the reason it replaced, not not_applied (N7)
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+    line = next(r.getMessage() for r in caplog.records if "note_not_applied" in r.getMessage())
+    assert "reason=model: note" in line and SECRET_TEXT not in line
+
+
+def test_note_held_by_a_systemic_failure_is_sent_again_from_its_first_day_AN8(rig):
+    rig.ext.script["a"] = [Op.NOTE]
+    rig.pub.script["a"] = [None, 201]
+    rig.receive(msg("a"), msg("b"))
+    assert rig.source.acked == [] and rig.coord.pipeline_state is PipelineState.PUBLISHER_UNAVAILABLE
+    rig.fire()
+    assert rig.source.acked == ["a", "b"] and rig.ext.calls == ["a", "b"]  # not extracted again
+    first, again = rig.pub.orders[:2]
+    assert first == again and first.date == "2026-11-24"

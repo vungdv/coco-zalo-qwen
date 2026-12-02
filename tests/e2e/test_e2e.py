@@ -18,7 +18,7 @@ from dataclasses import replace
 import pytest
 import requests
 
-from tests.e2e.harness import FakeSupabase, ReplayReader, load_chat
+from tests.e2e.harness import CHAT, NOTES_CHAT, FakeSupabase, ReplayReader, load_chat
 from zalo_order_assistant.events import PipelineState
 from zalo_order_assistant.main import App, Config, build
 from zalo_order_assistant.zalo_reader.store import AckedStore
@@ -75,10 +75,10 @@ class Recorder:
 
 
 class Run:
-    def __init__(self, tmp_path, supabase, caplog):
-        self.tmp, self.caplog = tmp_path, caplog
+    def __init__(self, tmp_path, supabase, caplog, chat=CHAT, env: dict[str, str] | None = None):
+        self.tmp, self.caplog, self.env = tmp_path, caplog, env or {}
         self.prefix = f"e2e-{int(time.time())}/" if supabase is None else ""
-        self.chat = load_chat(self.prefix)
+        self.chat = load_chat(self.prefix, chat)
         self.url = REAL_URL if supabase is None else supabase.url
         self.key = REAL_KEY if supabase is None else API_KEY
         self.recorder = Recorder(requests.Session())
@@ -86,7 +86,12 @@ class Run:
             self.chat = [(replace(m, sender=f"E2E {m.sender}" if m.sender else ""), e) for m, e in self.chat]
 
     def app(self) -> tuple[App, ReplayReader]:
-        env = {"SUPABASE_URL": self.url, "SUPABASE_API_KEY": self.key, "AUDIT_DB_PATH": str(self.tmp / "audit.db")}
+        env = {
+            "SUPABASE_URL": self.url,
+            "SUPABASE_API_KEY": self.key,
+            "AUDIT_DB_PATH": str(self.tmp / "audit.db"),
+            **self.env,
+        }
         holder: dict = {}
 
         def reader(mediator):
@@ -222,3 +227,58 @@ def test_revoked_key_holds_the_queue_then_recovers_AC25(run, supabase):
     assert app.coordinator.pipeline_state is PipelineState.OK
     run.stop(app, t)
     run.check_final(supabase)
+
+
+# --- spec v4: follow-up notes ---------------------------------------------------------------------------------------
+
+
+def test_follow_up_messages_become_notes_on_the_open_order_AN1_to_AN9(tmp_path, caplog):
+    """Replayed chat with ZALO_NOTES=1 against the local ledger (notes need the v3.3 backend, so no real project)."""
+    caplog.set_level(logging.INFO)
+    supabase = FakeSupabase(API_KEY)
+    try:
+        supabase.seed("Phương", "2026-12-02", 1, delivered=True)  # AN-5: today's delivered, tomorrow's open
+        supabase.seed("Phương", "2026-12-03", 1)
+        supabase.seed("Ngọc", "2026-12-02", 0)  # AN-4: a cancelled order is still open
+        run = Run(tmp_path, supabase, caplog, chat=NOTES_CHAT, env={"ZALO_NOTES": "1"})
+        app, reader = run.app()
+        t = run.start(app)
+        assert reader.wait_acked(len(run.chat), 300), f"acked {len(reader.acked)} of {len(run.chat)}"
+        run.stop(app, t)
+
+        expect = {m.key: e for m, e in run.chat}
+        want_notes = {k: (e["note"]["who"], e["note"]["date"]) for k, e in expect.items() if "note" in e}
+        assert supabase.notes() == want_notes
+        lines = {ext: line for (src, ext), line in supabase.lines.items() if src == "zalo"}
+        for key, e in expect.items():
+            if "order" in e:
+                line, want = lines[key], e["order"]
+                o = supabase.orders[line["order"]]
+                assert (o["customer_name"], line["op"], line["requested_quantity"], o["delivery_date"]) == (
+                    want["who"], "add", want["qty"], want["date"],
+                ), key  # fmt: skip
+        assert set(lines) == {k for k, e in expect.items() if "order" in e or "note" in e}
+        # a note never changes a total, and never creates an order
+        assert supabase.totals() == {
+            ("Lan", "2026-12-02"): [1],
+            ("Tuấn", "2026-12-02"): [1],
+            ("Minh", "2026-12-03"): [2],
+            ("Hoa", "2026-12-03"): [1],
+            ("Phương", "2026-12-02"): [1],
+            ("Phương", "2026-12-03"): [1],
+            ("Ngọc", "2026-12-02"): [0],
+        }
+        from zalo_order_assistant.audit_log import SqliteAuditLog
+
+        audit = SqliteAuditLog(tmp_path / "audit.db")
+        assert {k: status for k, _s, _r, status in audit.entries()} == {
+            k: e["audit"] for k, e in expect.items() if "audit" in e
+        }
+        audit.close()
+        texts = [m.text for m, _ in run.chat]
+        logged = "\n".join(r.getMessage() for r in caplog.records)
+        assert not any(t in logged for t in texts if len(t) > 6)
+        # chat from people with nothing open is not a warning (N7)
+        assert not [r for r in caplog.records if r.levelno >= logging.WARNING and "not_applied" in r.getMessage()]
+    finally:
+        supabase.close()

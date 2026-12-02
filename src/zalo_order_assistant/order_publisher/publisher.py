@@ -10,6 +10,10 @@ never logged.
 409 answers carry a Problem Details `error`: `no_open_order` (a change with nothing open to change, nothing stored)
 becomes OrderNotApplied; `idempotency_conflict` (the key was stored with other content) is a permanent failure.
 
+A note (spec v4 N4) is tried on `date`, then on each of the next `lookahead_days` days, until one has an open order.
+`no_open_order` and `idempotency_conflict` move on to the next day (after a crash the note may already be stored on a
+later day, which then answers 200); on the last day they are mapped as above. Any other answer stops the lookup.
+
 Runs on its own worker thread: `publish()` returns at once and the result arrives as an event.
 """
 
@@ -18,7 +22,8 @@ from __future__ import annotations
 import logging
 import os
 from concurrent.futures import Executor, ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from datetime import date, timedelta
 
 import requests
 
@@ -31,6 +36,7 @@ SOURCE = "zalo"
 MESSAGE_MAX_CHARS = 2000
 PERMANENT_STATUSES = frozenset({400, 405, 422})
 NO_OPEN_ORDER = "no_open_order"
+IDEMPOTENCY_CONFLICT = "idempotency_conflict"
 
 PublishResult = OrderPublished | OrderNotApplied | PublishFailed
 
@@ -65,7 +71,7 @@ def build_payload(order: Order) -> dict:
         # the message time, not the publish time: a backfilled or retried order keeps when it was placed
         "placed_at": order.placed_at.isoformat(timespec="seconds"),
     }
-    if order.op not in (Op.CANCEL, Op.DELETE):  # the backend rejects a quantity on these
+    if order.op not in (Op.CANCEL, Op.DELETE, Op.NOTE):  # the backend rejects a quantity on these
         payload["quantity"] = order.qty
     if order.customer_id:
         # the stable customer id: the backend keys the customer by it, so a renamed customer keeps one order
@@ -102,7 +108,7 @@ def _body(resp: requests.Response) -> dict | None:
     return body if isinstance(body, dict) else None
 
 
-_ERROR_CODE = frozenset({NO_OPEN_ORDER, "idempotency_conflict"})
+_ERROR_CODE = frozenset({NO_OPEN_ORDER, IDEMPOTENCY_CONFLICT})
 
 
 def _problem_error(resp: requests.Response) -> str | None:
@@ -147,6 +153,20 @@ class SupabaseOrderPublisher:
         if traceparent:
             headers["traceparent"] = traceparent
             trace = f" trace_id={traceparent.split('-')[1]}"
+        if order.op is not Op.NOTE:
+            return self._send(order, headers, trace)
+        first = date.fromisoformat(order.date)
+        days = [(first + timedelta(days=n)).isoformat() for n in range(order.lookahead_days + 1)]
+        for n, day in enumerate(days):
+            event = self._send(replace(order, date=day), headers, trace)
+            moves_on = isinstance(event, OrderNotApplied) or (
+                isinstance(event, PublishFailed) and event.status == 409 and event.reason == IDEMPOTENCY_CONFLICT
+            )
+            if not moves_on or n == len(days) - 1:
+                return event
+        raise AssertionError("unreachable")  # a note has at least one day
+
+    def _send(self, order: Order, headers: dict[str, str], trace: str) -> PublishResult:
         try:
             resp = self._http.post(
                 f"{self._cfg.supabase_url}/functions/v1/orders",
@@ -159,13 +179,18 @@ class SupabaseOrderPublisher:
             return PublishFailed(order.key, FailureKind.SYSTEMIC, None, type(exc).__name__)
         event = classify(order.key, resp.status_code, _problem_error(resp) if resp.status_code == 409 else None)
         op = order.op.value
+        if order.op is Op.NOTE:
+            log.info("note_try key=%s date=%s status=%d%s", order.key, order.date, resp.status_code, trace)
         if isinstance(event, OrderPublished):
             log.info("order_published key=%s op=%s status=%d%s", order.key, op, resp.status_code, trace)
             event = OrderPublished(order.key, _body(resp))
         elif isinstance(event, OrderNotApplied):
-            log.warning(
-                "order_not_applied key=%s op=%s date=%s reason=%s%s", order.key, op, order.date, event.reason, trace
-            )
+            # a note with nothing open is the usual case for chat, not a warning (spec v4 N7)
+            level = logging.INFO if order.op is Op.NOTE else logging.WARNING
+            log.log(
+                level,
+                "order_not_applied key=%s op=%s date=%s reason=%s%s", order.key, op, order.date, event.reason, trace,
+            )  # fmt: skip
         else:
             log.warning(
                 "order_publish_failed key=%s op=%s status=%d kind=%s reason=%s%s",

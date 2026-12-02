@@ -36,6 +36,7 @@ class Op(StrEnum):
     SET = "set"  # the total becomes qty
     CANCEL = "cancel"  # the whole order is off (no qty)
     DELETE = "delete"  # the order was a mistake (no qty); only chef voice commands send it (spec v3)
+    NOTE = "note"  # a follow-up message on the open order, total unchanged (no qty); only Zalo sends it (spec v4)
 
 
 class PipelineState(StrEnum):
@@ -64,13 +65,15 @@ class Order:
 
     key: str
     who: str
-    qty: int | None  # portions for add/reduce/set; None for cancel
+    qty: int | None  # portions for add/reduce/set; None for cancel and note
     date: str  # YYYY-MM-DD
     message: str = field(repr=False)
     placed_at: datetime  # when the customer sent the message (Message.sent_at), tz-aware
     customer_id: str = ""  # the backend's full customer id ("zalo:<uid>"); "" when unknown
     op: Op = Op.ADD
     source: str = "zalo"  # with `key`, the backend's idempotency key
+    note_reason: str = ""  # note only: the NotAnOrder reason it replaces, audited when nothing is open (spec v4 N7)
+    lookahead_days: int = 0  # note only: days after `date` to try when `date` has no open order (spec v4 N3)
 
 
 # --- Reader -> Coordinator ------------------------------------------------------------------------------------------
@@ -127,7 +130,7 @@ class PublishFailed:
 
 @dataclass(frozen=True)
 class OrderNotApplied:
-    """The backend stored nothing: there was no open order to reduce, set or cancel (spec v2 Z8)."""
+    """The backend stored nothing: there was no open order to reduce, set, cancel or note (spec v2 Z8, v4 N7)."""
 
     key: str
     reason: str

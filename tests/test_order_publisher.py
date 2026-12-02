@@ -24,6 +24,7 @@ class MockSupabase:
     def __init__(self) -> None:
         self.status = 201
         self.body = b"{}"
+        self.by_date: dict[str, tuple[int, bytes]] = {}  # delivery_date -> answer, overrides status/body (notes)
         self.requests: list[tuple[str, dict, dict]] = []
         mock = self
 
@@ -34,10 +35,11 @@ class MockSupabase:
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["content-length"])))
                 mock.requests.append((self.path, dict(self.headers), body))
-                self.send_response(mock.status)
+                status, out = mock.by_date.get(body.get("delivery_date"), (mock.status, mock.body))
+                self.send_response(status)
                 self.send_header("content-type", "application/json")
                 self.end_headers()
-                self.wfile.write(mock.body)
+                self.wfile.write(out)
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), H)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -68,7 +70,7 @@ def _server():
 
 @pytest.fixture
 def sb(_server):
-    _server.status, _server.body, _server.requests = 201, b"{}", []
+    _server.status, _server.body, _server.requests, _server.by_date = 201, b"{}", [], {}
     return _server
 
 
@@ -238,3 +240,82 @@ def test_not_applied_log_names_op_and_date_but_not_the_text(sb, caplog):
         publisher(sb.url).publish_now(replace(ORDER, op=Op.CANCEL, qty=None))
     out = " ".join(r.getMessage() for r in caplog.records)
     assert "op=cancel" in out and "date=2026-11-24" in out and TEXT not in out and API_KEY not in out
+
+
+# --- spec v4: notes (N4, §2.3.3) ------------------------------------------------------------------------------------
+
+NOTE_TEXT = "12h30 em ra ăn ạ"
+NOTE = Order(
+    "g9/1", "Lan", None, "2026-12-02", NOTE_TEXT, PLACED, customer_id="zalo:222", op=Op.NOTE,
+    note_reason="model: note", lookahead_days=1,
+)  # fmt: skip
+NO_OPEN = (409, problem("no_open_order"))
+CONFLICT = (409, problem("idempotency_conflict"))
+
+
+def dates(sb) -> list[str]:
+    return [body["delivery_date"] for _path, _h, body in sb.requests]
+
+
+def test_note_payload_has_no_quantity_and_keeps_customer_and_message():
+    p = build_payload(NOTE)
+    assert "quantity" not in p
+    assert (p["op"], p["customer_name"], p["customer_id"], p["message"]) == ("note", "Lan", "zalo:222", NOTE_TEXT)
+
+
+def test_note_on_the_first_day_with_an_open_order_stops_there(sb):
+    assert publisher(sb.url).publish_now(NOTE) == OrderPublished(NOTE.key)
+    assert dates(sb) == ["2026-12-02"]
+
+
+def test_note_moves_on_to_the_next_day_when_nothing_is_open_AN2(sb):
+    sb.by_date = {"2026-12-02": NO_OPEN}
+    assert publisher(sb.url).publish_now(NOTE) == OrderPublished(NOTE.key)
+    assert dates(sb) == ["2026-12-02", "2026-12-03"]
+
+
+def test_note_with_nothing_open_on_any_day_is_not_applied_AN3(sb):
+    sb.status, sb.body = NO_OPEN
+    assert publisher(sb.url).publish_now(NOTE) == OrderNotApplied(NOTE.key, "no_open_order")
+    assert dates(sb) == ["2026-12-02", "2026-12-03"]
+
+
+def test_note_without_lookahead_tries_one_day_AN5(sb):
+    from dataclasses import replace
+
+    sb.status, sb.body = NO_OPEN
+    assert publisher(sb.url).publish_now(replace(NOTE, lookahead_days=0)) == OrderNotApplied(NOTE.key, "no_open_order")
+    assert dates(sb) == ["2026-12-02"]
+
+
+def test_note_replay_after_a_crash_finds_its_later_day_AN7(sb):
+    sb.by_date = {"2026-12-02": CONFLICT, "2026-12-03": (200, b"{}")}
+    assert publisher(sb.url).publish_now(NOTE) == OrderPublished(NOTE.key)
+    assert dates(sb) == ["2026-12-02", "2026-12-03"]
+
+
+def test_note_conflict_on_the_last_day_is_permanent(sb):
+    sb.status, sb.body = CONFLICT
+    e = publisher(sb.url).publish_now(NOTE)
+    assert e == PublishFailed(NOTE.key, FailureKind.PERMANENT, 409, "idempotency_conflict")
+
+
+@pytest.mark.parametrize(
+    "answer,kind",
+    [((503, b"{}"), FailureKind.SYSTEMIC), ((401, b"{}"), FailureKind.SYSTEMIC), ((422, b"{}"), FailureKind.PERMANENT)],
+)
+def test_any_other_answer_stops_the_lookup_AN8_AN11(sb, answer, kind):
+    sb.by_date = {"2026-12-02": answer}
+    e = publisher(sb.url).publish_now(NOTE)
+    assert isinstance(e, PublishFailed) and e.kind is kind and e.status == answer[0]
+    assert dates(sb) == ["2026-12-02"]
+
+
+def test_note_logs_each_try_at_info_without_the_text(sb, caplog):
+    sb.status, sb.body = NO_OPEN
+    with caplog.at_level(logging.INFO):
+        publisher(sb.url).publish_now(NOTE)
+    out = " ".join(r.getMessage() for r in caplog.records)
+    assert "note_try key=g9/1 date=2026-12-02 status=409" in out and "date=2026-12-03" in out
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert NOTE_TEXT not in out and API_KEY not in out

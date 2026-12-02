@@ -17,7 +17,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from zalo_order_assistant.events import ExtractFailed, Message, OrderExtracted
+from zalo_order_assistant.events import ExtractFailed, Message, Op, OrderExtracted
 from zalo_order_assistant.order_extractor import ExtractorConfig, create_extractor
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -46,7 +46,7 @@ def run_case(extractor, case: dict) -> dict:
     t0 = time.monotonic()
     e = extractor.extract_now(m)
     exp = case["expect"]
-    got_order = isinstance(e, OrderExtracted)
+    got_order = isinstance(e, OrderExtracted) and e.order.op is not Op.NOTE  # a note is not an order (spec v4)
     row = {
         "id": case["id"],
         "text": case["text"],
@@ -66,8 +66,9 @@ def run_case(extractor, case: dict) -> dict:
             ok_date=exp["order"] and (exp["date"] is None or o.date == exp["date"]),
         )
     else:
+        reason = e.order.note_reason if isinstance(e, OrderExtracted) else e.reason
         row.update(
-            got=f"not an order ({e.reason})",
+            got=f"note ({reason})" if isinstance(e, OrderExtracted) else f"not an order ({reason})",
             ok_class=not exp["order"],
             ok_op=not exp["order"],
             ok_qty=not exp["order"],
@@ -88,6 +89,7 @@ def summary(rows: list[dict]) -> dict:
     adds = [r for r in orders if r["expect"].get("op", "add") == "add"]
     changes = [r for r in orders if r["expect"].get("op", "add") != "add"]
     non = [r for r in rows if not r["expect"]["order"]]
+    follow_ups = [r for r in non if r["expect"].get("why") == "note"]
 
     def pct(xs: list[bool]) -> str:
         return f"{sum(xs)}/{len(xs)} ({100 * sum(xs) / max(len(xs), 1):.0f}%)"
@@ -97,6 +99,7 @@ def summary(rows: list[dict]) -> dict:
         "order vs not-an-order": pct([r["ok_class"] for r in rows]),
         "orders detected (recall)": pct([r["ok_class"] for r in orders]),
         "non-orders ignored": pct([r["ok_class"] for r in non]),
+        "follow-ups (notes) not taken as orders": pct([r["ok_class"] for r in follow_ups]),
         "op correct on new orders (add)": pct([r["ok_op"] for r in adds]),
         "op correct on changes (reduce/set/cancel)": pct([r["ok_op"] for r in changes]),
         "add fully correct": pct([r["ok"] for r in adds]),

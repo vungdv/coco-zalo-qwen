@@ -1,0 +1,12 @@
+{"key": "n4/0", "sender": "Lan", "is_self": false, "text": "Em đặt 1s ạ", "sent_at": "2026-12-02T09:00:00+07:00", "expect": {"order": {"who": "Lan", "qty": 1, "date": "2026-12-02"}}}
+{"key": "n4/1", "sender": "Lan", "is_self": false, "text": "12h30 em ra ăn ạ", "sent_at": "2026-12-02T09:05:00+07:00", "expect": {"note": {"who": "Lan", "date": "2026-12-02"}}}
+{"key": "n4/2", "sender": "Minh", "is_self": false, "text": "11h45 em qua lấy", "sent_at": "2026-12-02T09:10:00+07:00", "expect": {"audit": "not_an_order"}}
+{"key": "n4/3", "sender": "Tuấn", "is_self": false, "text": "12h30 em ra ăn ạ", "sent_at": "2026-12-02T09:20:00+07:00", "expect": {"audit": "not_an_order"}}
+{"key": "n4/4", "sender": "Tuấn", "is_self": false, "text": "cho em 1 suất", "sent_at": "2026-12-02T09:21:00+07:00", "expect": {"order": {"who": "Tuấn", "qty": 1, "date": "2026-12-02"}}}
+{"key": "n4/5", "sender": "Lan", "is_self": false, "text": "dạ ok chị", "sent_at": "2026-12-02T09:30:00+07:00", "expect": {"audit": "not_an_order"}}
+{"key": "n4/6", "sender": "Lan", "is_self": false, "text": "giao sau 12h giúp em", "sent_at": "2026-12-02T09:31:00+07:00", "expect": {"note": {"who": "Lan", "date": "2026-12-02"}}}
+{"key": "n4/7", "sender": "Minh", "is_self": false, "text": "mai 2 phần, lúc 12h em lấy", "sent_at": "2026-12-02T09:40:00+07:00", "expect": {"order": {"who": "Minh", "qty": 2, "date": "2026-12-03"}}}
+{"key": "n4/8", "sender": "Phương", "is_self": false, "text": "cảm ơn chị, ngon lắm", "sent_at": "2026-12-02T13:00:00+07:00", "expect": {"audit": "not_an_order"}}
+{"key": "n4/9", "sender": "Hoa", "is_self": false, "text": "mai 1 suất", "sent_at": "2026-12-02T20:00:00+07:00", "expect": {"order": {"who": "Hoa", "qty": 1, "date": "2026-12-03"}}}
+{"key": "n4/10", "sender": "Hoa", "is_self": false, "text": "Nhớ để ít cơm nhé", "sent_at": "2026-12-02T20:02:00+07:00", "expect": {"note": {"who": "Hoa", "date": "2026-12-03"}}}
+{"key": "n4/11", "sender": "Ngọc", "is_self": false, "text": "chị ơi lần sau em gửi lại hộp nhé", "sent_at": "2026-12-02T20:10:00+07:00", "expect": {"note": {"who": "Ngọc", "date": "2026-12-02"}}}
