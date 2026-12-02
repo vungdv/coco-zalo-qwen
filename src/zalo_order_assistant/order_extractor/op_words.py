@@ -69,24 +69,42 @@ def check_op(op: Op, text: str) -> Op | str:
 # Time words are exact, or plain only where the plain form is not a day or number word: "sau" is also "sáu" (six,
 # "thứ sau 2h"), "toi" is also "tối" (evening, "mai toi 3h"), "tam" is also "tám" (eight).
 _TIMES = re.compile(
-    r"(?<![\w:])\d{1,2}[h:g]\d{2}(?!\d)"  # 12h30, 12:30, 12g30
+    r"(?<![\w:])\d{1,2}\s*h?\s*(?:kém|kem)\s*\d{1,2}(?:\s*(?:phút|phut|p))?(?!\w)"  # 1h kém 15
+    r"|(?<![\w:])\d{1,2}[h:g]\d{2}(?!\d)"  # 12h30, 12:30, 12g30
+    r"|(?<![\w:])\d{1,2}\s*(?:h|giờ|gio|g)?\s*(?:rưỡi|ruoi)(?!\w)"  # 12 rưỡi, 12h rưỡi
     r"|(?<![\w:])\d{1,2}\s*(?:giờ|gio)(?!\w)"  # 12 giờ, 12gio
     r"|(?<![\w:])\d{1,2}g(?!\w)"  # 12g
     r"|(?<!\w)(?:lúc|luc|tầm|khoảng|khoang|trước|truoc|tới|(?<!thứ )(?<!thu )sau)\s+\d{1,2}\s*h(?!\w)",
     re.IGNORECASE,
 )
+# A day written with digits (v1 §1.4): "thứ 6", "t6", "ngày 5", "12/12", "12/12/2026". Its digits are not a quantity.
+_DAYS = re.compile(
+    r"(?<!\w)(?:thứ|thu)\s*\d(?!\w)"
+    r"|(?<!\w)t[2-7](?!\w)"
+    r"|(?<!\w)(?:ngày|ngay)\s*\d{1,2}(?!\d)"
+    r"|(?<![\w/])\d{1,2}/\d{1,2}(?:/\d{2,4})?(?![\w/])",
+    re.IGNORECASE,
+)
+# Number words that can be a quantity once times and days are removed. Plain forms that are everyday words are not:
+# "sau" (after), "nam" (south, male), "bay" (fly), "tam", "mot" (= "mốt", a day word).
+_QUANTITY_WORDS = frozenset({"một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "bẩy", "tám", "chín", "mười"}) | frozenset(
+    {"bon", "chin", "muoi"}
+)
+
+
+def _has_quantity(text: str) -> bool:
+    """A number left that could be a quantity, once times and digit days are taken out (spec v4 N1)."""
+    rest = _DAYS.sub(" ", _TIMES.sub(" ", text))
+    return bool(re.search(r"\d", rest)) or _has(_QUANTITY_WORDS, _tokens(rest))
 
 
 def time_only(text: str) -> bool:
-    """The message gives a time, and every number written in it is part of a time (spec v4 N1).
+    """The message gives a time, and no number in it is a quantity (spec v4 N1).
 
-    Then no number in it is a quantity: "giao sau 12h giúp em", "mai em ra lấy lúc 12h". A portion number anywhere
-    else keeps the order ("mai 2 phần, lúc 12h em lấy", "12h30 cho em hai suất").
+    "giao sau 12h30 giúp em", "thứ 6 em ra lấy lúc 12h", "em qua lúc 12 rưỡi". A portion number anywhere else keeps
+    the order ("mai 2 phần, lúc 12h em lấy", "12h30 cho em hai suất").
     """
-    if not _TIMES.search(text):
-        return False
-    rest = _TIMES.sub(" ", text)
-    return not _has_number(rest, _tokens(rest))
+    return bool(_TIMES.search(text)) and not _has_quantity(text)
 
 
 # An add with no number written must ask for food in words (spec v4 N1): "đặt cơm", "mai lấy nhé", "cho em suất
@@ -96,9 +114,8 @@ ORDER_WORDS = _words(("đặt", "order", "book", "lấy", "xin", "suất", "xu�
 
 
 def says_order(text: str) -> bool:
-    """A number is written, or an order word is (spec v4 N1)."""
-    toks = _tokens(text)
-    return _has_number(text, toks) or _has(ORDER_WORDS, toks)
+    """A quantity is written, or an order word is (spec v4 N1). Times and digit days are not quantities."""
+    return _has_quantity(text) or _has(ORDER_WORDS, _tokens(text))
 
 
 # A number of portions written out: "2 phần", "1 suất", "2s", "hai hộp". Not "Nh": "12h" is usually a time.

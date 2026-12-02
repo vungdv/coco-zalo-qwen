@@ -294,6 +294,13 @@ def test_note_replay_after_a_crash_finds_its_later_day_AN7(sb):
     assert dates(sb) == ["2026-12-02", "2026-12-03"]
 
 
+def test_note_conflict_on_an_earlier_day_is_not_hidden_by_no_open_order_later(sb):
+    sb.by_date = {"2026-12-02": CONFLICT, "2026-12-03": NO_OPEN}
+    e = publisher(sb.url).publish_now(NOTE)
+    assert e == PublishFailed(NOTE.key, FailureKind.PERMANENT, 409, "idempotency_conflict")
+    assert dates(sb) == ["2026-12-02", "2026-12-03"]
+
+
 def test_note_conflict_on_the_last_day_is_permanent(sb):
     sb.status, sb.body = CONFLICT
     e = publisher(sb.url).publish_now(NOTE)

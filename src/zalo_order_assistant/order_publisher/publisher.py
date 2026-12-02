@@ -12,7 +12,8 @@ becomes OrderNotApplied; `idempotency_conflict` (the key was stored with other c
 
 A note (spec v4 N4) is tried on `date`, then on each of the next `lookahead_days` days, until one has an open order.
 `no_open_order` and `idempotency_conflict` move on to the next day (after a crash the note may already be stored on a
-later day, which then answers 200); on the last day they are mapped as above. Any other answer stops the lookup.
+later day, which then answers 200). When no day takes the note, a conflict seen on any day wins over no_open_order:
+the key is stored, so it is a permanent failure, not "nothing open". Any other answer stops the lookup.
 
 Runs on its own worker thread: `publish()` returns at once and the result arrives as an event.
 """
@@ -157,13 +158,17 @@ class SupabaseOrderPublisher:
             return self._send(order, headers, trace)
         first = date.fromisoformat(order.date)
         days = [(first + timedelta(days=n)).isoformat() for n in range(order.lookahead_days + 1)]
+        conflict: PublishFailed | None = None
         for n, day in enumerate(days):
             event = self._send(replace(order, date=day), headers, trace)
-            moves_on = isinstance(event, OrderNotApplied) or (
-                isinstance(event, PublishFailed) and event.status == 409 and event.reason == IDEMPOTENCY_CONFLICT
-            )
-            if not moves_on or n == len(days) - 1:
+            if isinstance(event, PublishFailed) and event.status == 409 and event.reason == IDEMPOTENCY_CONFLICT:
+                conflict = event  # the key is stored with other content, maybe on a later day: look on
+            elif not isinstance(event, OrderNotApplied):
                 return event
+            if n == len(days) - 1:
+                # no day took the note: a conflict on any day means the key is stored, which must not read as
+                # "nothing open" (spec v4 N4)
+                return conflict or event
         raise AssertionError("unreachable")  # a note has at least one day
 
     def _send(self, order: Order, headers: dict[str, str], trace: str) -> PublishResult:

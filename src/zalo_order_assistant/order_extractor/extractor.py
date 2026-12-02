@@ -23,7 +23,7 @@ from zalo_order_assistant.events import (
     Order,
     OrderExtracted,
 )
-from zalo_order_assistant.order_extractor.day_words import SEVERAL_DATES, resolve
+from zalo_order_assistant.order_extractor.day_words import resolve
 from zalo_order_assistant.order_extractor.llm import (
     IGNORE_REASONS,
     Answer,
@@ -59,10 +59,11 @@ REPLY_WORDS = re.compile(r"record_order|ignore_message|multipleorders", re.IGNOR
 INJECTION = "injection"
 
 # spec v4 N5: the NotAnOrder reasons that are sent as a note on the sender's open order. Never: no sender name,
-# injection, a past, invalid or out-of-range day, and every ExtractFailed.
+# injection, a past, invalid or out-of-range day, several different days (no one day to put the note on), and every
+# ExtractFailed.
 NOTE_REASONS = frozenset(
     {f"model: {r}" for r in ("chat", "question", "receipt", "thanks", "other", "several", "note")}
-    | {UNCLEAR_CHANGE, BAD_QUANTITY, SEVERAL_ORDERS, SEVERAL_DATES, TIME_ONLY, NO_ORDER_WORD}
+    | {UNCLEAR_CHANGE, BAD_QUANTITY, SEVERAL_ORDERS, TIME_ONLY, NO_ORDER_WORD}
 )
 # About an order already delivered: never looked for on a later day (spec v4 N3)
 NO_LOOKAHEAD = frozenset({"model: receipt", "model: thanks"})

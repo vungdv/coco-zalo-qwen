@@ -134,3 +134,9 @@
 {"id": 134, "text": "3h nhé", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": true, "qty": 3, "date": "2026-12-02"}}
 {"id": 135, "text": "cho em 1 suất, ít cơm nhé", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": true, "qty": 1, "date": "2026-12-02"}}
 {"id": 136, "text": "thêm 1 hộp nữa ạ", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": true, "qty": 1, "date": "2026-12-02"}}
+{"id": 137, "text": "giao sau 12h30 giúp em", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 138, "text": "thứ 6 em ra lấy lúc 12h", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 139, "text": "em qua lúc 12 rưỡi nhé", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 140, "text": "2 phần hôm nay ngon quá", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "thanks"}}
+{"id": 141, "text": "đã nhận 3 suất, cảm ơn chị", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "receipt"}}
+{"id": 142, "text": "thứ 6 với thứ 7 em không ra được ạ", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "several dates"}}
