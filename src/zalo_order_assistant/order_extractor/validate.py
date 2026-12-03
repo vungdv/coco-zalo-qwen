@@ -70,13 +70,13 @@ def parse_model_date(raw: object) -> date | None | str:
 def validate(args: dict) -> Valid | Rejected:
     """The model's record_order arguments. The date is not taken from the model: see day_words.resolve.
 
-    `op` was already checked by llm.parse_answer (spec v2 Z10); a missing op is an add (the v1 answer shape).
+    `op` was already checked by llm.parse_answer (spec v2 Z10); a missing op is a set.
     add: a missing qty is 1 (FR-5). reduce: a stated qty 1..99. set: a stated qty 0..99, and set 0 is sent as
     cancel. cancel: no qty (spec v2 Z3).
     """
     if args.get("multipleOrders") is True:
         return Rejected(SEVERAL_ORDERS)
-    op = Op(args.get("op") or Op.ADD)
+    op = Op(args.get("op") or Op.SET)
     if op is Op.CANCEL:
         return Valid(None, Op.CANCEL)
     if op is Op.ADD:

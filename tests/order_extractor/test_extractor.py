@@ -133,11 +133,14 @@ def test_qty(raw, qty):
 @pytest.mark.parametrize(
     "args,expected",
     [
-        ({"qty": 2, "date": "2026-11-24"}, Valid(2)),
-        ({}, Valid(1)),  # AC-2: no quantity -> 1
-        ({"qty": 2, "multipleOrders": True}, Rejected("several orders")),
-        ({"qty": 2, "multipleOrders": False}, Valid(2)),
-        ({"qty": 0}, Rejected("bad quantity")),
+        ({"op": "add", "qty": 2, "date": "2026-11-24"}, Valid(2)),
+        ({"op": "add"}, Valid(1)),  # AC-2: no quantity -> 1
+        ({"op": "add", "qty": 2, "multipleOrders": True}, Rejected("several orders")),
+        ({"op": "add", "qty": 2, "multipleOrders": False}, Valid(2)),
+        ({"op": "add", "qty": 0}, Rejected("bad quantity")),
+        ({"qty": 2}, Valid(2, Op.SET)),  # a missing op is a set
+        ({}, Rejected("bad quantity")),  # a set needs a stated qty (Z3)
+        ({"qty": 0}, Valid(None, Op.CANCEL)),  # set 0 is sent as cancel
     ],
 )
 def test_validate(args, expected):

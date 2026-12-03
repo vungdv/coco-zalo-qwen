@@ -110,7 +110,7 @@ class OrderExtractor:
         if not answer.is_order:
             reason = answer.args.get("reason")
             return NotAnOrder(key, f"model: {reason if reason in IGNORE_REASONS else 'other'}")
-        model_op = Op(answer.args.get("op") or Op.ADD)  # parse_answer already rejected an unknown op
+        model_op = Op(answer.args.get("op") or Op.SET)  # parse_answer already rejected an unknown op
         checked = check_op(model_op, message.text)  # spec v2 Z11: a change must be said in words
         if not isinstance(checked, Op):  # a reason (Op is a StrEnum, so test for Op)
             return NotAnOrder(key, checked)
