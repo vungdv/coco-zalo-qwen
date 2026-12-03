@@ -57,6 +57,9 @@ def note_of(e):
         "12/12 em qua lúc 12h nhé",
         "em qua lúc 12 rưỡi",
         "trưa nay em lấy muộn, 1h kém 15",
+        "em ra lấy sau 15p nhé",  # 15 minutes, not 15 portions
+        "đợi em 10 phút",
+        "ngày  5 em ra lúc 12h",  # extra spaces
     ],
 )
 def test_time_only(text):
@@ -76,6 +79,12 @@ def test_time_only(text):
         "2 phần lúc 12h",
         "thứ 6 cho e 1 suất lúc 12h",
         "ngày 5 lúc 12h hai phần",
+        "thứ  sau 2h",  # two spaces: still Friday, 2 hộp
+        "thu\tsau 2h",
+        "mỗi ngày 1 suất lúc 12h nhé",  # 1 portion a day, not the 1st
+        "moi ngay 1 lúc 12h",
+        "cho em ngay 2 hộp lúc 11h30",  # "ngay" (right away), 2 boxes
+        "cho em 2p nữa lúc 12h",  # "2p nữa" can be 2 more portions: not a time
     ],
 )
 def test_not_time_only(text):
@@ -116,7 +125,11 @@ def test_an_add_with_no_number_and_no_order_word_is_not_an_order_N1(text):
     assert note_of(run(Answer(True, {"op": "add"}), text))[2] == "no order word"  # with notes on: a note
 
 
-@pytest.mark.parametrize("text", ["đặt cơm", "mai lấy nhé", "cho em xin suất nữa", "dat com", "order 1 nhé", "hai hộp"])
+@pytest.mark.parametrize(
+    "text",
+    ["đặt cơm", "mai lấy nhé", "cho em xin suất nữa", "dat com", "order 1 nhé", "hai hộp", "mai cho em nhé",
+     "t6 cho em cơm nha", "Cho chị với!", "mai cho e nha", "em đăng ký 1 nhé", "thứ 2 cho anh cái nhé"],
+)  # fmt: skip
 def test_an_add_said_in_words_keeps_its_default_quantity_N1(text):
     e = run(Answer(True, {"op": "add"}), text, notes=False)
     assert isinstance(e, OrderExtracted) and e.order.op is Op.ADD
@@ -136,7 +149,12 @@ def test_portion_count(text, n):
 @pytest.mark.parametrize(
     "text,n",
     [("cho mình 2 phần cái kia", 2), ("em xin 1s", 1), ("bên kia còn 2 phần không chị", None),
-     ("2 phần của em cho thêm ớt", None), ("cho em thêm tương ớt", None)],
+     ("2 phần của em cho thêm ớt", None), ("cho em thêm tương ớt", None),
+     ("2 phần hôm qua ngon quá, cho em 2 phần nữa", 2),  # the ask is after the first count
+     ("3 hộp hôm qua ngon, cho em 2 hộp", 2),
+     ("cho em 2 hộp, hôm qua đặt 3 hộp", None),  # two counts asked for: too unsure
+     ("em ra lấy sau 15p nhé", None), ("cho em 5p nữa nhé", None), ("xin 10p nữa ạ", None),  # minutes
+     ("@Minh Phương cho cô 1s và 100k tôm đồng rang đem về được không cháu?", 1)],
 )  # fmt: skip
 def test_asked_portions(text, n):
     from zalo_order_assistant.order_extractor.op_words import asked_portions
@@ -151,6 +169,16 @@ def test_a_note_answer_with_a_written_portion_count_is_an_add_N2():
         "g9/1", "model: thanks"
     )  # only "note" is checked: a thank-you about 2 portions is not an order
     assert run(NOTE, "bên kia còn 2 phần không chị", notes=False) == NotAnOrder("g9/1", "model: note")  # fixture #60
+    assert run(NOTE, "em ra lấy sau 15p nhé", notes=False) == NotAnOrder("g9/1", "model: note")  # 15 minutes
+
+
+@pytest.mark.parametrize("answer", [Answer(False, {"reason": "other"}), Answer(False, {"reason": "made up"})])
+def test_an_other_answer_with_portions_asked_for_is_an_add_N2(answer):
+    text = "@Minh Phương cho cô 1s và 100k tôm đồng rang đem về được không cháu?"  # qwen2.5:7b answered "other"
+    e = run(answer, text, notes=False)
+    assert isinstance(e, OrderExtracted) and (e.order.op, e.order.qty, e.order.date) == (Op.ADD, 1, "2026-12-02")
+    q = Answer(False, {"reason": "question"})
+    assert run(q, "cho em hỏi còn 2 phần không", notes=False) == NotAnOrder("g9/1", "model: question")
 
 
 # --- N2: the model learns what a note is ----------------------------------------------------------------------------
@@ -247,7 +275,11 @@ def test_ack_only(text):
     assert ack_only(text)
 
 
-@pytest.mark.parametrize("text", ["em chuyển khoản rồi", "ok chị, 12h em qua", "dạ ít cơm nhé", "không hành ạ"])
+@pytest.mark.parametrize(
+    "text",
+    ["em chuyển khoản rồi", "ok chị, 12h em qua", "dạ ít cơm nhé", "không hành ạ", "Có ạ", "bận ạ", "bàn 3 ạ"],
+    # "có" (yes) and "bận" (busy) are answers, though plain "co" and "ban" are honorifics
+)  # fmt: skip
 def test_not_ack_only(text):
     assert not ack_only(text)
 

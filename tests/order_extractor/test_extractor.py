@@ -409,7 +409,7 @@ def test_text_is_cut_at_2000():
     ],
 )
 def test_not_an_order(answer, reason):
-    assert run(answer) == NotAnOrder("g1/1", reason)
+    assert run(answer, text="Mai chị nhận được tiền chưa ạ") == NotAnOrder("g1/1", reason)
 
 
 @pytest.mark.parametrize(

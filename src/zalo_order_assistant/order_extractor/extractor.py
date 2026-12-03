@@ -67,6 +67,14 @@ NOTE_REASONS = frozenset(
 )
 # About an order already delivered: never looked for on a later day (spec v4 N3)
 NO_LOOKAHEAD = frozenset({"model: receipt", "model: thanks"})
+# spec v4 N2: the model reasons the portion backstop may overrule. Not chat or question ("cho em hỏi còn 2 phần không").
+BACKSTOP_REASONS = frozenset({"note", "other"})
+
+
+def _reason(answer: Answer) -> str:
+    """The model's reason for not an order, "other" when it gave none of the known ones."""
+    reason = answer.args.get("reason")
+    return reason if reason in IGNORE_REASONS else "other"
 
 
 @dataclass(frozen=True)
@@ -189,7 +197,8 @@ class OrderExtractor:
         if day.reason:  # past day, invalid date, several days, beyond the horizon: no need to ask the model
             return NotAnOrder(key, day.reason)
         try:
-            answer = self._llm.classify(message.text, created, day.date)
+            # Runs of spaces and tabs as one: "thứ  sau 2h" (Friday, 2 boxes) came back as a note. Lines are kept.
+            answer = self._llm.classify(re.sub(r"[^\S\n]+", " ", message.text), created, day.date)
         except LlmUnavailable as e:
             log.warning("extract_failed key=%s kind=SYSTEMIC reason=%s", key, e)
             return ExtractFailed(key, FailureKind.SYSTEMIC, str(e))
@@ -199,13 +208,13 @@ class OrderExtractor:
         except LlmInvalid as e:
             log.warning("extract_failed key=%s kind=PERMANENT reason=%s", key, e)
             return ExtractFailed(key, FailureKind.PERMANENT, f"invalid output: {e}")
-        if not answer.is_order and answer.args.get("reason") == "note" and (n := asked_portions(message.text)):
-            # spec v4 N2: a note asks for no portions by definition; portions asked for in words make it an order
+        if not answer.is_order and _reason(answer) in BACKSTOP_REASONS and (n := asked_portions(message.text)):
+            # spec v4 N2: a note asks for no portions by definition; portions asked for in words make it an order.
+            # "other" too: "cho cô 1s và 100k tôm đồng rang đem về được không cháu?" came back as other.
             log.info("note_with_portions key=%s qty=%d", key, n)
             answer = Answer(True, {"op": Op.ADD.value, "qty": n})
         if not answer.is_order:
-            reason = answer.args.get("reason")
-            return NotAnOrder(key, f"model: {reason if reason in IGNORE_REASONS else 'other'}")
+            return NotAnOrder(key, f"model: {_reason(answer)}")
         model_op = Op(answer.args.get("op") or Op.ADD)  # parse_answer already rejected an unknown op
         checked = check_op(model_op, message.text)  # spec v2 Z11: a change must be said in words
         if not isinstance(checked, Op):  # a reason (Op is a StrEnum, so test for Op)

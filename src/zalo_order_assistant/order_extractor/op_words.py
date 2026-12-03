@@ -65,23 +65,37 @@ def check_op(op: Op, text: str) -> Op | str:
     return op
 
 
+# Units of a number of portions: "2 phần", "1 suất", "2s", "hai hộp". Not "Nh": "12h" is usually a time.
+_UNITS = r"(?:phần|phan|suất|suat|xuất|xuat|hộp|hop|s|p|x)"
+
+
+def _spaced(text: str) -> str:
+    """Runs of spaces, tabs and newlines as one space, so a fixed-width look-behind sees "thứ  sau" as "thứ sau"."""
+    return re.sub(r"\s+", " ", text)
+
+
 # A time of day (spec v4 N1). "Nh" alone is a time only after a time word: a bare "3h" is 3 hộp (v1 short forms).
 # Time words are exact, or plain only where the plain form is not a day or number word: "sau" is also "sáu" (six,
 # "thứ sau 2h"), "toi" is also "tối" (evening, "mai toi 3h"), "tam" is also "tám" (eight).
+# Minutes are a time too: "N phút" anywhere, "Np" only after a waiting word ("sau 15p", "đợi 5p"). Plain "cho" is not
+# one: it is also the asking word ("cho em 2p").
 _TIMES = re.compile(
     r"(?<![\w:])\d{1,2}\s*h?\s*(?:kém|kem)\s*\d{1,2}(?:\s*(?:phút|phut|p))?(?!\w)"  # 1h kém 15
     r"|(?<![\w:])\d{1,2}[h:g]\d{2}(?!\d)"  # 12h30, 12:30, 12g30
     r"|(?<![\w:])\d{1,2}\s*(?:h|giờ|gio|g)?\s*(?:rưỡi|ruoi)(?!\w)"  # 12 rưỡi, 12h rưỡi
     r"|(?<![\w:])\d{1,2}\s*(?:giờ|gio)(?!\w)"  # 12 giờ, 12gio
     r"|(?<![\w:])\d{1,2}g(?!\w)"  # 12g
-    r"|(?<!\w)(?:lúc|luc|tầm|khoảng|khoang|trước|truoc|tới|(?<!thứ )(?<!thu )sau)\s+\d{1,2}\s*h(?!\w)",
+    r"|(?<!\w)(?:lúc|luc|tầm|khoảng|khoang|trước|truoc|tới|(?<!thứ )(?<!thu )sau)\s+\d{1,2}\s*h(?!\w)"
+    r"|(?<![\w:])\d{1,3}\s*(?:phút|phut)(?!\w)"  # 15 phút
+    r"|(?<!\w)(?:chờ|đợi|doi|mất|mat|tầm|khoảng|khoang|(?<!thứ )(?<!thu )sau)\s+\d{1,3}\s*p(?!\w)",  # sau 15p
     re.IGNORECASE,
 )
 # A day written with digits (v1 §1.4): "thứ 6", "t6", "ngày 5", "12/12", "12/12/2026". Its digits are not a quantity.
+# "ngày N" is not a day when a unit follows ("ngay 2 hộp" = right away, 2 boxes) or after "mỗi" ("mỗi ngày 1 suất").
 _DAYS = re.compile(
     r"(?<!\w)(?:thứ|thu)\s*\d(?!\w)"
     r"|(?<!\w)t[2-7](?!\w)"
-    r"|(?<!\w)(?:ngày|ngay)\s*\d{1,2}(?!\d)"
+    rf"|(?<!\w)(?<!mỗi )(?<!moi )(?:ngày|ngay)\s*\d{{1,2}}(?!\d)(?!\s*{_UNITS}(?!\w))"
     r"|(?<![\w/])\d{1,2}/\d{1,2}(?:/\d{2,4})?(?![\w/])",
     re.IGNORECASE,
 )
@@ -94,7 +108,7 @@ _QUANTITY_WORDS = frozenset({"một", "hai", "ba", "bốn", "năm", "sáu", "b�
 
 def _has_quantity(text: str) -> bool:
     """A number left that could be a quantity, once times and digit days are taken out (spec v4 N1)."""
-    rest = _DAYS.sub(" ", _TIMES.sub(" ", text))
+    rest = _DAYS.sub(" ", _TIMES.sub(" ", _spaced(text)))
     return bool(re.search(r"\d", rest)) or _has(_QUANTITY_WORDS, _tokens(rest))
 
 
@@ -104,22 +118,27 @@ def time_only(text: str) -> bool:
     "giao sau 12h30 giúp em", "thứ 6 em ra lấy lúc 12h", "em qua lúc 12 rưỡi". A portion number anywhere else keeps
     the order ("mai 2 phần, lúc 12h em lấy", "12h30 cho em hai suất").
     """
-    return bool(_TIMES.search(text)) and not _has_quantity(text)
+    return bool(_TIMES.search(_spaced(text))) and not _has_quantity(text)
 
 
 # An add with no number written must ask for food in words (spec v4 N1): "đặt cơm", "mai lấy nhé", "cho em suất
 # nữa". Without one, the model's default qty of 1 is not trusted: "cho em thêm nước mắm", "ít cơm nhiều rau giúp em"
 # and "ship qua chung cư giúp em" came back as add 1. "phần" is not here: "phần em để riêng canh" is "my portion".
-ORDER_WORDS = _words(("đặt", "order", "book", "lấy", "xin", "suất", "xuất", "hộp"))
+# "đăng ký" asks for food too. "cho" alone is not an order word ("cho em thêm nước mắm"), nor is "cơm" ("ít cơm nhiều
+# rau giúp em"), but "cho <me>", or "cho <me> cơm", with nothing after it but particles is: "mai cho em nhé", "cho chị
+# với", "t6 cho em cơm nha".
+ORDER_WORDS = _words(("đặt", "order", "book", "lấy", "xin", "suất", "xuất", "hộp", "đăng"))
+_ME = r"(?:em|e|chị|chi|c|anh|a|cô|co|chú|chu|bác|bac|cháu|chau|mình|minh|tôi|toi|tớ|to|bà|ông|ong)"
+_PARTICLES = r"(?:nhé|nhe|nha|nhá|nhen|với|voi|ạ|a|ak|ah|ha|luôn|luon|nữa|nua|cái|cai|đi|di|thì|thi|ơi|oi)"
+_CHO_ME = re.compile(rf"(?<!\w)cho\s+{_ME}(?:\s+(?:cơm|com))?(?:[\s,.!?]+{_PARTICLES}(?!\w))*[\s,.!?]*$", re.IGNORECASE)
 
 
 def says_order(text: str) -> bool:
     """A quantity is written, or an order word is (spec v4 N1). Times and digit days are not quantities."""
-    return _has_quantity(text) or _has(ORDER_WORDS, _tokens(text))
+    return _has_quantity(text) or _has(ORDER_WORDS, _tokens(text)) or bool(_CHO_ME.search(text.strip()))
 
 
-# A number of portions written out: "2 phần", "1 suất", "2s", "hai hộp". Not "Nh": "12h" is usually a time.
-_UNITS = r"(?:phần|phan|suất|suat|xuất|xuat|hộp|hop|s|p|x)"
+# A number of portions written out: "2 phần", "1 suất", "2s", "hai hộp".
 _NUMBER_WORD_RE = "|".join(sorted(NUMBER_WORDS, key=len, reverse=True))
 _PORTIONS = re.compile(rf"(?<!\w)(\d{{1,2}}|{_NUMBER_WORD_RE})\s*{_UNITS}(?!\w)", re.IGNORECASE)
 _WORD_VALUES = {w: n for n, ws in enumerate(
@@ -137,14 +156,23 @@ def portion_count(text: str) -> int | None:
 ASK_WORDS = _words(("cho", "đặt", "lấy", "xin", "order", "book"))
 
 
+def _minutes_more(m: re.Match[str], text: str) -> bool:
+    """A count of "Np nữa" is N more minutes ("cho em 5p nữa nhé" = wait 5 minutes): too unsure for the backstop."""
+    return m.group(0).lower().endswith("p") and bool(re.match(r"\s*(?:nữa|nua)(?!\w)", text[m.end() :], re.I))
+
+
 def asked_portions(text: str) -> int | None:
     """A number of portions asked for: one portion count, after a word asking for food ("cho mình 2 phần cái kia").
 
     A count with no asking word before it is talk about portions, not an order: "bên kia còn 2 phần không chị",
-    "2 phần của em cho thêm ớt".
+    "2 phần của em cho thêm ớt". Any count after an asking word counts, not only the first one: "2 phần hôm qua ngon
+    quá, cho em 2 phần nữa" asks for 2. Different counts asked for are too unsure (None).
     """
-    n = portion_count(text)
-    m = _PORTIONS.search(text)
-    if n is None or m is None:
-        return None
-    return n if _has(ASK_WORDS, _tokens(text[: m.start()])) else None
+    rest = _TIMES.sub(" ", _spaced(text))  # "em ra lấy sau 15p nhé" is 15 minutes, not 15 portions
+    asked = {
+        int(m.group(1)) if m.group(1).isdigit() else _WORD_VALUES.get(m.group(1).lower())
+        for m in _PORTIONS.finditer(rest)
+        if _has(ASK_WORDS, _tokens(rest[: m.start()])) and not _minutes_more(m, rest)
+    }
+    asked.discard(None)
+    return asked.pop() if len(asked) == 1 else None
