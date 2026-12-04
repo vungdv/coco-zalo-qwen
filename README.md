@@ -64,7 +64,8 @@ Each time something changes, the console prints a line like:
 | A cancellation ("hủy đơn", "mai không lấy nữa") | The order goes to 0 and shows as cancelled. |
 | A change when the customer has no open order that day (nothing ordered, or already delivered) | Nothing changes. Noted in the audit log as `not_applied`, and a WARNING `order_not_applied` is logged. |
 | The same message read again (restart, backfill) | Nothing new: the backend recognises the message key. |
-| Chat, questions, thanks, "đã nhận 2 phần" | Ignored, and noted in the audit log. |
+| Chat, questions, thanks, "đã nhận 2 phần" | Ignored, and noted in the audit log. With `ZALO_NOTES=1`: a note on the sender's open order (next section). |
+| A time only ("12h30 em ra ăn ạ", "giao sau 12h", "lúc 12h"), or a request with no number and no order word ("ít cơm nhiều rau giúp em") | Never an order: a time is not a number of portions. Ignored and noted (`time only`, `no order word`, `model: note`), or a note with `ZALO_NOTES=1`. |
 | A past day ("hôm qua", "hôm kia", "tuần trước") | Ignored, noted. |
 | Two different days in one message ("mai 2 phần, kia 1 phần") | Ignored, noted. Ask the customer to send one message per order. |
 | An invalid date ("31/11") or one more than `MAX_DAYS_AHEAD` days ahead | Ignored, noted. |
@@ -73,7 +74,18 @@ Each time something changes, the console prints a line like:
 
 A change with no day word ("bớt 1 phần") applies to the day the message was written. A customer who ordered "mai 2 phần" and writes "bớt 1 phần" the same evening should say "mai bớt 1 phần"; otherwise the change is `not_applied` until the backend learns to find the next open order (spec v2, B1).
 
-The model can still be wrong on unusual wording. On the test set of 105 messages it was right every time, including every change message ([reports/extractor-accuracy-v2.md](reports/extractor-accuracy-v2.md)). If a customer says an order is missing, check the audit log (section 6).
+The model can still be wrong on unusual wording. On the test set of 136 messages it was right every time, including every change message and 26 follow-up notes ([reports/extractor-accuracy-v4.md](reports/extractor-accuracy-v4.md)). If a customer says an order is missing, check the audit log (section 6).
+
+### Follow-up notes (`ZALO_NOTES=1`)
+
+After "Em đặt 1s ạ", a customer often writes "12h30 em ra ăn ạ" or "Nhớ để ít cơm nhé". With notes on, such a message is added to the customer's open order as a note: the kitchen row shows `✎ 12h30 em ra ăn ạ`, and the total does not change. Design: [spec.v4.md](spec.v4.md).
+
+- **Only on an open order.** If the customer has none (nothing ordered, or already delivered), nothing is stored and the message is noted in the audit log as before (`not_an_order`). A note never creates an order, and a note sent before the order is not kept for later.
+- **Which day.** A day word picks the day ("mai em ra lúc 12h"). With none, the message's day is tried first, then the next `NOTE_LOOKAHEAD_DAYS` day(s), so "mai 1 suất" at 20:00 then "12h30 em ra ăn ạ" lands on tomorrow's order. A receipt or a thank-you is never moved to a later day.
+- **Never a note:** a past day ("hôm qua ..."), an invalid or far date, an injection attempt, a message with only "dạ", "ok chị", "cảm ơn chị ạ" or emoji, the shop's own messages, and nameless senders.
+- **Rejected changes become notes** ("bớt đi nhé" with no number), so the chef sees them and decides.
+- **Privacy.** Notes store the customer's message text in Supabase, as orders already do. Logs and the audit log never hold it.
+- **Turn it on** only after the backend accepts `op: note` (bep-phuong-bac-supabase spec v3.3, step 1 deployed). Check with `scripts/check_publisher.py` (section 8). If it is on against an older backend, every note fails with `publisher 422` in the audit log: set `ZALO_NOTES=0` and restart.
 
 ## 4. Configuration
 
@@ -90,6 +102,8 @@ All settings go in `.env` (see [.env.example](.env.example)).
 | `MAX_ATTEMPTS` | `5` | Tries for a message that keeps timing out, before it is given up and noted. |
 | `RETRY_MAX_BACKOFF_SECONDS` | `60` | Longest wait between retries. |
 | `MAX_DAYS_AHEAD` | `31` | Furthest order date accepted. |
+| `ZALO_NOTES` | `0` | `1` sends follow-up messages as notes on the sender's open order (section 3). |
+| `NOTE_LOOKAHEAD_DAYS` | `1` | With no day word, how many days after the message's day a note looks for an open order (0 to 7). |
 | `INCLUDE_OWN_MESSAGES` | `false` | Process messages from the logged-in (shop) account. |
 | `AUDIT_DB_PATH` | `./data/audit.db` | Audit log. |
 | `LOG_LEVEL` | `INFO` | `DEBUG` for more detail. |
@@ -133,7 +147,7 @@ sqlite3 -header -column data/audit.db \
 
 | Status | Meaning |
 |---|---|
-| `not_an_order` | Chat, a question, a receipt, a past day, several days, an invalid date, beyond the horizon, a change with no number (`bad quantity`), or a change the message does not say in words (`unclear change`) (see `reason`). |
+| `not_an_order` | Chat, a question, a receipt, a past day, several days, an invalid date, beyond the horizon, a change with no number (`bad quantity`), a change the message does not say in words (`unclear change`), a time only (`time only`), a follow-up (`model: note`) or a request with no number and no order word (`no order word`) (see `reason`). With `ZALO_NOTES=1`, a note whose sender had no open order is also here, with the reason it would have had without notes. |
 | `not_applied` | A reduce, set or cancel with no open order for that customer and day (`no_open_order`): already delivered, never ordered, or the order is on another day. Check with the customer and fix it in the Supabase app. |
 | `skipped` | From the shop's own account, or the sender's name could not be read. |
 | `failed` | Supabase refused the order as invalid (`publisher 422`), the message key was already stored with other content (`publisher 409: idempotency_conflict`, after a crash and a different second answer; the first line stands), or the model answer was unusable. |
@@ -174,7 +188,7 @@ If step 1 shows `scope=search candidates=0`, open the search results in Chrome D
 
 ### Checking the publisher against the real app (open check of T3)
 
-`uv run python scripts/check_publisher.py` sends add 3, reduce 1, set 4 and cancel for a throw-away customer today, replays the first line, and sends a reduce with nothing open. It prints the total after each step (3, 2, 4, 0, then 200, then not applied). Delete the cancelled test order in the app afterwards.
+`uv run python scripts/check_publisher.py` sends add 3, a note, reduce 1, set 4 and cancel for a throw-away customer today, replays the first line and the note, and sends a reduce and a note with nothing open. It prints the total after each step (3, 3, 2, 4, 0, then 200 twice, then not applied twice). Delete the cancelled test order in the app afterwards.
 
 ## Chef voice commands
 

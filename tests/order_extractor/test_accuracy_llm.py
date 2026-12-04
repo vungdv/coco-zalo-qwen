@@ -22,6 +22,17 @@ def test_fixture_set_has_60_plus_cases_with_counter_examples():
         "28/11 2 phần",
         "mai nhé, trưa mai 2 phần",
     } <= texts
+    # spec v4: 25 or more follow-up messages, starting with the N2 probe, and counter-examples that stay orders
+    assert sum(c["expect"].get("why") == "note" for c in cases) >= 25
+    assert {
+        "mai em ra lấy lúc 12h",
+        "giao sau 12h giúp em",
+        "cho em thêm nước mắm",
+        "12h30 em ra ăn ạ",
+        "Nhớ để ít cơm nhé",
+        "mai 2 phần, lúc 12h em lấy",
+        "3h nhé",
+    } <= texts
 
 
 @pytest.mark.llm

@@ -103,3 +103,47 @@
 {"id": 103, "text": "À nhầm bạn ơi 4s", "created": "2026-11-23T09:15:00+07:00", "expect": {"order": true, "op": "set", "qty": 4, "date": "2026-11-23"}}
 {"id": 104, "text": "@Quý Hương C ơi, k biết mình đã có cơm chưa ah? Em đang tính suất để phần ạ", "created": "2026-11-23T09:15:00+07:00", "expect": {"order": false, "why": "question"}}
 {"id": 105, "text": "@Minh Phương tầm 10.30 có chưa bạn?", "created": "2026-11-23T09:15:00+07:00", "expect": {"order": false, "why": "question"}}
+{"id": 106, "text": "12h30 em ra ăn ạ", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 107, "text": "Nhớ để ít cơm nhé", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 108, "text": "giao sau 12h giúp em", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 109, "text": "mai em ra lấy lúc 12h", "created": "2026-12-02T20:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 110, "text": "11h45 em qua lấy", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 111, "text": "Em đến muộn chút, tầm 1h", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 112, "text": "em lấy không hành nhé", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 113, "text": "phần em để riêng canh nhé", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 114, "text": "cho em thêm nước mắm", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 115, "text": "chị ơi em chuyển khoản rồi", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 116, "text": "ít cơm nhiều rau giúp em", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 117, "text": "11h em ra lấy nhé", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 118, "text": "giao giúp em lên tầng 3 nhé", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 119, "text": "không cay nhé chị", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 120, "text": "em lấy muộn chút, khoảng 12h30", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 121, "text": "chị để em đôi đũa với nhé", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 122, "text": "canh để riêng giúp em", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 123, "text": "12:30 em qua", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 124, "text": "mai em ra lúc 11h30 ạ", "created": "2026-12-02T20:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 125, "text": "em ck rồi nhé chị", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 126, "text": "cơm mềm giúp em với ạ", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 127, "text": "nhớ cho em thêm ớt", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 128, "text": "trưa nay em lấy muộn, 1h kém 15", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 129, "text": "giao trước 12h giúp em với", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 130, "text": "em gửi lại hộp lần sau nhé", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 131, "text": "hôm nay ship qua chung cư giúp em", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 132, "text": "mai 2 phần, lúc 12h em lấy", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": true, "qty": 2, "date": "2026-12-03"}}
+{"id": 133, "text": "12h30 cho em hai suất", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": true, "qty": 2, "date": "2026-12-02"}}
+{"id": 134, "text": "3h nhé", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": true, "qty": 3, "date": "2026-12-02"}}
+{"id": 135, "text": "cho em 1 suất, ít cơm nhé", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": true, "qty": 1, "date": "2026-12-02"}}
+{"id": 136, "text": "thêm 1 hộp nữa ạ", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": true, "qty": 1, "date": "2026-12-02"}}
+{"id": 137, "text": "giao sau 12h30 giúp em", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 138, "text": "thứ 6 em ra lấy lúc 12h", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 139, "text": "em qua lúc 12 rưỡi nhé", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 140, "text": "2 phần hôm nay ngon quá", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "thanks"}}
+{"id": 141, "text": "đã nhận 3 suất, cảm ơn chị", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "receipt"}}
+{"id": 142, "text": "thứ 6 với thứ 7 em không ra được ạ", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "several dates"}}
+{"id": 143, "text": "@Minh Phương cho cô 1s và 100k tôm đồng rang đem về được không cháu?", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": true, "qty": 1, "date": "2026-12-02"}}
+{"id": 144, "text": "mai cho em nhé", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": true, "qty": 1, "date": "2026-12-03"}}
+{"id": 145, "text": "t6 cho em cơm nha", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": true, "qty": 1, "date": "2026-12-04"}}
+{"id": 146, "text": "2 phần lần trước ngon quá, cho em 2 phần nữa", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": true, "qty": 2, "date": "2026-12-02"}}
+{"id": 147, "text": "em ra lấy sau 15p nhé", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "note"}}
+{"id": 148, "text": "thứ  6  2h", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": true, "qty": 2, "date": "2026-12-04"}}
+{"id": 149, "text": "Có ạ", "created": "2026-12-02T09:00:00+07:00", "expect": {"order": false, "why": "chat"}}

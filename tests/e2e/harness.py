@@ -13,11 +13,12 @@ from zalo_order_assistant.ports import Mediator
 from zalo_order_assistant.zalo_reader.store import AckedStore
 
 CHAT = Path(__file__).resolve().parents[1] / "fixtures" / "e2e_chat.jsonl"
+NOTES_CHAT = Path(__file__).resolve().parents[1] / "fixtures" / "e2e_notes_chat.jsonl"  # spec v4
 
 
-def load_chat(prefix: str = "") -> list[tuple[Message, dict]]:
+def load_chat(prefix: str = "", path: Path = CHAT) -> list[tuple[Message, dict]]:
     out = []
-    for line in CHAT.read_text("utf-8").splitlines():
+    for line in path.read_text("utf-8").splitlines():
         r = json.loads(line)
         m = Message(
             prefix + r["key"],
@@ -64,9 +65,10 @@ class FakeSupabase:
     an append-only ledger. Each request is one line (`op` add/reduce/set/cancel) on the customer's one open order for
     the day; the customer is `customer_id`, else lower(trim(customer_name)). A replay of (source, external_id) with
     the same content is 200, with other content 409 idempotency_conflict; a change with no open order is 409
-    no_open_order and stores nothing. A reduce clamps at 0. `delivered` is only set by `deliver()` (staff)."""
+    no_open_order and stores nothing. A reduce clamps at 0. `delivered` is only set by `deliver()` (staff).
+    A `note` (web spec v3.3) has a message and no quantity, changes the total by 0, and never creates an order."""
 
-    OPS = ("add", "reduce", "set", "cancel")
+    OPS = ("add", "reduce", "set", "cancel", "note")
 
     def __init__(self, api_key: str) -> None:
         self.api_key = api_key
@@ -105,9 +107,11 @@ class FakeSupabase:
         elif not name and not b.get("customer_id"):
             bad["customer_name"] = "customer_name or customer_id is required"
         q = b.get("quantity")
-        if op == "cancel":
+        if op in ("cancel", "note"):
             if q is not None:
-                bad["quantity"] = "must be omitted for cancel"
+                bad["quantity"] = f"must be omitted for {op}"
+            if op == "note" and not str(b.get("message") or "").strip():
+                bad["message"] = "required for note"
         elif not isinstance(q, int) or isinstance(q, bool) or q < (0 if op == "set" else 1):
             bad["quantity"] = "bad quantity"
         try:
@@ -159,7 +163,7 @@ class FakeSupabase:
                 if name:
                     self.orders[i]["customer_name"] = name  # latest name seen
             total = self.total(i)
-            delta = {"add": q, "reduce": -min(q or 0, total), "set": (q or 0) - total, "cancel": -total}[op]
+            delta = {"add": q, "reduce": -min(q or 0, total), "set": (q or 0) - total, "cancel": -total, "note": 0}[op]
             line = {
                 "order": i,
                 "op": op,
@@ -177,6 +181,25 @@ class FakeSupabase:
 
     def view(self, i: int) -> dict:
         return {**self.orders[i], "quantity": self.total(i)}
+
+    def seed(self, customer_name: str, day: str, qty: int, delivered: bool = False) -> None:
+        """An order placed before the replayed chat (by name, as an order with no Zalo id is keyed)."""
+        with self.lock:
+            self.orders.append(
+                {"customer_id": customer_name.lower(), "customer_name": customer_name, "delivery_date": day,
+                 "delivered": delivered}
+            )  # fmt: skip
+            i = len(self.orders) - 1
+            self.lines[("seed", str(i))] = {"order": i, "op": "add", "requested_quantity": qty, "quantity": qty,
+                                            "message": "", "placed_at": None, "external_id": str(i)}  # fmt: skip
+
+    def notes(self) -> dict[str, tuple[str, str]]:
+        """external_id -> (customer_name, delivery_date) of each note line."""
+        return {
+            ext: (self.orders[line["order"]]["customer_name"], self.orders[line["order"]]["delivery_date"])
+            for (_src, ext), line in self.lines.items()
+            if line["op"] == "note"
+        }
 
     def deliver(self, customer: str, day: str) -> None:
         """Staff tick the customer's open order for that day delivered."""

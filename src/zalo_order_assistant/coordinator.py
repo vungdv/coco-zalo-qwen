@@ -26,6 +26,7 @@ from zalo_order_assistant.events import (
     Message,
     MessageReceived,
     NotAnOrder,
+    Op,
     Order,
     OrderExtracted,
     OrderNotApplied,
@@ -192,6 +193,11 @@ class Coordinator:
             case OrderNotApplied(key=k, reason=r):
                 if self._is_current(k, event):
                     held = self._order
+                    if held is not None and held.op is Op.NOTE:  # no open order to note: as without v4 (N7)
+                        log.info("note_not_applied key=%s reason=%s", k, held.note_reason)
+                        self._record(held.note_reason or r, NOT_AN_ORDER)
+                        self._complete()
+                        return
                     log.warning(
                         "order_not_applied key=%s op=%s date=%s reason=%s",
                         k,

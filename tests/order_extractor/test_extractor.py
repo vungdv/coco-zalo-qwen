@@ -396,7 +396,7 @@ def test_backfilled_message_resolves_against_its_own_day_AC15():
 
 
 def test_text_is_cut_at_2000():
-    e = run(Answer(True, {"qty": 1}), text="x" * 2500)
+    e = run(Answer(True, {"qty": 1}), text="đặt " + "x" * 2500)  # an order word: spec v4 N1
     assert isinstance(e, OrderExtracted) and len(e.order.message) == 2000
 
 
@@ -409,7 +409,7 @@ def test_text_is_cut_at_2000():
     ],
 )
 def test_not_an_order(answer, reason):
-    assert run(answer) == NotAnOrder("g1/1", reason)
+    assert run(answer, text="Mai chị nhận được tiền chưa ạ") == NotAnOrder("g1/1", reason)
 
 
 @pytest.mark.parametrize(

@@ -183,13 +183,14 @@ def main() -> None:
         raise SystemExit(2) from exc
     setup_logging(config.secrets, os.environ.get("LOG_LEVEL", "INFO"))
     log.info(
-        "starting chat=%s model=%s backfill_days=%g max_attempts=%d include_own=%s voice=%s",
+        "starting chat=%s model=%s backfill_days=%g max_attempts=%d include_own=%s voice=%s notes=%s",
         "configured" if config.reader.zalo_chat else "the open group",
         config.extractor.ollama_model,
         config.reader.backfill_days,
         config.pipeline.max_attempts,
         config.pipeline.include_own_messages,
         "on" if config.voice.enabled else "OFF",
+        f"on (lookahead {config.extractor.note_lookahead_days}d)" if config.extractor.notes else "OFF",
     )
     app = build(config, on_status=status_printer())
 
